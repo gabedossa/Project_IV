@@ -101,6 +101,17 @@ class ClienteDaoImplTest {
     }
 
     @Test
+    void consultarDeveBuscarClientePeloId() throws Exception {
+        Cliente cliente = novoCliente("Cliente Por Id");
+
+        Cliente encontrado = dao.consultar(cliente.getId());
+
+        assertNotNull(encontrado);
+        assertEquals(cliente.getCpf(), encontrado.getCpf());
+        assertNull(dao.consultar(-1L));
+    }
+
+    @Test
     void buscaClienteDeveRetornarNuloQuandoCpfNaoExiste() throws Exception {
         Cliente encontrado = dao.buscaCliente(-1L);
         assertNull(encontrado);

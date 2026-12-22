@@ -2,45 +2,51 @@ package model;
 
 import java.time.LocalDate;
 
-import anotacao.ColunaTabela;
-import anotacao.Tabela;
-import anotacao.TipoChave;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 
-@Tabela("TB_CLIENTE")
+@Entity
+@Table(name = "tb_cliente")
 public class Cliente implements Persistente {
 
-    @ColunaTabela(dbName = "id", setJavaName = "setId")
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
     private Long id;
 
-    @ColunaTabela(dbName = "nome", setJavaName = "setNome")
+    @Column(name = "nome", nullable = false, length = 100)
     private String nome;
 
-    @TipoChave("getCpf")
-    @ColunaTabela(dbName = "cpf", setJavaName = "setCpf")
+    /** Chave de negócio do cliente, usada na busca. */
+    @Column(name = "cpf", nullable = false, unique = true)
     private Long cpf;
 
-    @ColunaTabela(dbName = "tel", setJavaName = "setTel")
+    @Column(name = "tel")
     private Long tel;
 
-    @ColunaTabela(dbName = "endereco", setJavaName = "setEnd")
+    @Column(name = "endereco", length = 100)
     private String end;
 
-    @ColunaTabela(dbName = "numero", setJavaName = "setNumero")
+    @Column(name = "numero")
     private Integer numero;
 
-    @ColunaTabela(dbName = "cidade", setJavaName = "setCidade")
+    @Column(name = "cidade", length = 50)
     private String cidade;
 
-    @ColunaTabela(dbName = "estado", setJavaName = "setEstado")
+    @Column(name = "estado", length = 50)
     private String estado;
 
-    @ColunaTabela(dbName = "email", setJavaName = "setEmail")
+    @Column(name = "email", length = 150)
     private String email;
 
-    @ColunaTabela(dbName = "qtd_compras", setJavaName = "setQtdCompras")
+    @Column(name = "qtd_compras", nullable = false)
     private Integer qtdCompras = 0;
 
-    @ColunaTabela(dbName = "data_nascimento", setJavaName = "setDataNascimento")
+    @Column(name = "data_nascimento")
     private LocalDate dataNascimento;
 
     public String getNome() {

@@ -1,257 +1,198 @@
 package dao;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.List;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
+import org.mockito.InOrder;
 
-import factory.ConnectionFactory;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.EntityTransaction;
+import jakarta.persistence.PersistenceException;
+import jakarta.persistence.TypedQuery;
 import model.Produto;
 
+/**
+ * Testa o ProdutoDaoImpl sem banco: o EntityManagerFactory é um mock passado no construtor.
+ */
 class ProdutoDaoImplUnitTest {
 
-    private static final String COLUNAS = "id, codigo, nome, descricao, valor, valor_compra, disponivel, marca";
+    private EntityManager em;
+    private EntityTransaction tx;
+    private ProdutoDaoImpl dao;
 
-    private final ProdutoDaoImpl dao = new ProdutoDaoImpl();
+    @BeforeEach
+    void criarMocks() {
+        EntityManagerFactory emf = mock(EntityManagerFactory.class);
+        em = mock(EntityManager.class);
+        tx = mock(EntityTransaction.class);
+        when(emf.createEntityManager()).thenReturn(em);
+        when(em.getTransaction()).thenReturn(tx);
+        dao = new ProdutoDaoImpl(emf);
+    }
 
-    @Test
-    void cadastrarDeveInserirProdutoEFecharConexao() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet generatedKeys = mock(ResultSet.class);
-
-        when(conn.prepareStatement(anyString(), eq(Statement.RETURN_GENERATED_KEYS))).thenReturn(stm);
-        when(stm.getGeneratedKeys()).thenReturn(generatedKeys);
-        when(generatedKeys.next()).thenReturn(true);
-        when(generatedKeys.getInt(1)).thenReturn(11);
-
+    private Produto produto(Long id) {
         Produto produto = new Produto();
+        produto.setId(id);
         produto.setCodigo("PRD-001");
         produto.setNome("Teclado");
-        produto.setDescricao("Teclado mecanico ABNT2");
         produto.setValor(new BigDecimal("199.90"));
-        produto.setValorCompra(new BigDecimal("120.00"));
-        produto.setDisponivel(false);
-        produto.setMarca("Logitech");
+        return produto;
+    }
 
-        Integer id;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            id = dao.cadastrar(produto);
-        }
-
-        assertEquals(11, id);
-        verify(conn).prepareStatement(
-                "INSERT INTO tb_produto (codigo, nome, descricao, valor, valor_compra, disponivel, marca) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                Statement.RETURN_GENERATED_KEYS);
-        verify(stm).setString(1, "PRD-001");
-        verify(stm).setString(2, "Teclado");
-        verify(stm).setString(3, "Teclado mecanico ABNT2");
-        verify(stm).setBigDecimal(4, new BigDecimal("199.90"));
-        verify(stm).setBigDecimal(5, new BigDecimal("120.00"));
-        verify(stm).setBoolean(6, false);
-        verify(stm).setString(7, "Logitech");
-        verify(stm).close();
-        verify(conn).close();
+    @SuppressWarnings("unchecked")
+    private TypedQuery<Produto> query(String jpql) {
+        TypedQuery<Produto> query = mock(TypedQuery.class);
+        when(em.createQuery(jpql, Produto.class)).thenReturn(query);
+        when(query.setParameter(any(String.class), any())).thenReturn(query);
+        return query;
     }
 
     @Test
-    void atualizarDeveAtualizarTodosOsCamposPeloId() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeUpdate()).thenReturn(1);
+    void cadastrarDevePersistirNaTransacaoEDevolverId() {
+        Produto produto = produto(null);
+        doAnswer(invocacao -> {
+            ((Produto) invocacao.getArgument(0)).setId(12L);
+            return null;
+        }).when(em).persist(produto);
 
-        Produto produto = new Produto();
-        produto.setId(4L);
-        produto.setCodigo("PRD-002");
-        produto.setNome("Mouse");
-        produto.setDescricao("Mouse sem fio");
-        produto.setValor(new BigDecimal("69.90"));
-        produto.setValorCompra(new BigDecimal("40.00"));
-        produto.setDisponivel(true);
-        produto.setMarca("Microsoft");
+        Integer id = dao.cadastrar(produto);
 
-        Integer linhas;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            linhas = dao.atualizar(produto);
-        }
-
-        assertEquals(1, linhas);
-        verify(conn).prepareStatement(
-                "UPDATE tb_produto SET codigo = ?, nome = ?, descricao = ?, valor = ?, valor_compra = ?, "
-                        + "disponivel = ?, marca = ? WHERE id = ?");
-        verify(stm).setString(1, "PRD-002");
-        verify(stm).setString(2, "Mouse");
-        verify(stm).setString(3, "Mouse sem fio");
-        verify(stm).setBigDecimal(4, new BigDecimal("69.90"));
-        verify(stm).setBigDecimal(5, new BigDecimal("40.00"));
-        verify(stm).setBoolean(6, true);
-        verify(stm).setString(7, "Microsoft");
-        verify(stm).setLong(8, 4L);
-        verify(stm).close();
-        verify(conn).close();
+        assertEquals(12, id);
+        InOrder ordem = inOrder(tx, em);
+        ordem.verify(tx).begin();
+        ordem.verify(em).persist(produto);
+        ordem.verify(tx).commit();
+        ordem.verify(em).close();
     }
 
     @Test
-    void buscaProdutoDeveMontarObjetoAPartirDoResultSet() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
+    void cadastrarDeveDesfazerTransacaoEFecharQuandoFalha() {
+        Produto produto = produto(null);
+        doThrow(new PersistenceException("codigo duplicado")).when(em).persist(produto);
+        when(tx.isActive()).thenReturn(true);
 
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true);
-        when(rs.getLong("id")).thenReturn(8L);
-        when(rs.getString("codigo")).thenReturn("PRD-008");
-        when(rs.getString("nome")).thenReturn("Monitor");
-        when(rs.getString("descricao")).thenReturn("Monitor 24 polegadas");
-        when(rs.getBigDecimal("valor")).thenReturn(new BigDecimal("899.00"));
-        when(rs.getBigDecimal("valor_compra")).thenReturn(new BigDecimal("650.00"));
-        when(rs.getBoolean("disponivel")).thenReturn(false);
-        when(rs.getString("marca")).thenReturn("Dell");
+        assertThrows(PersistenceException.class, () -> dao.cadastrar(produto));
 
-        Produto encontrado;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            encontrado = dao.buscaProduto("PRD-008");
-        }
-
-        assertNotNull(encontrado);
-        assertEquals(8L, encontrado.getId());
-        assertEquals("PRD-008", encontrado.getCodigo());
-        assertEquals("Monitor", encontrado.getNome());
-        assertEquals("Monitor 24 polegadas", encontrado.getDescricao());
-        assertEquals(0, new BigDecimal("899.00").compareTo(encontrado.getValor()));
-        assertEquals(0, new BigDecimal("650.00").compareTo(encontrado.getValorCompra()));
-        assertEquals("Dell", encontrado.getMarca());
-        assertEquals(false, encontrado.getDisponivel());
-        verify(conn).prepareStatement("SELECT " + COLUNAS + " FROM tb_produto WHERE codigo = ?");
-        verify(stm).setString(1, "PRD-008");
+        verify(tx).rollback();
+        verify(tx, never()).commit();
+        verify(em).close();
     }
 
     @Test
-    void buscaProdutoDeveRetornarNuloQuandoResultSetVazio() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(false);
+    void atualizarDeveFazerMergeQuandoProdutoExiste() {
+        Produto produto = produto(8L);
+        when(em.find(Produto.class, 8L)).thenReturn(new Produto());
 
-        Produto encontrado;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            encontrado = dao.buscaProduto("INEXISTENTE");
-        }
+        assertEquals(1, dao.atualizar(produto));
 
-        assertNull(encontrado);
+        verify(em).merge(produto);
+        verify(tx).commit();
     }
 
     @Test
-    void buscatodosDeveMapearTodasAsLinhasDoResultSet() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
+    void atualizarDeveDevolverZeroQuandoProdutoNaoExiste() {
+        when(em.find(Produto.class, 8L)).thenReturn(null);
 
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true, true, false);
-        when(rs.getLong("id")).thenReturn(1L, 2L);
-        when(rs.getString("codigo")).thenReturn("PRD-001", "PRD-002");
-        when(rs.getString("nome")).thenReturn("Produto Um", "Produto Dois");
-        when(rs.getBigDecimal("valor")).thenReturn(new BigDecimal("10.00"), new BigDecimal("20.00"));
+        assertEquals(0, dao.atualizar(produto(8L)));
+        assertEquals(0, dao.atualizar(produto(null)));
 
-        List<Produto> todos;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            todos = dao.buscatodos();
-        }
-
-        assertEquals(2, todos.size());
-        assertEquals("PRD-001", todos.get(0).getCodigo());
-        assertEquals("PRD-002", todos.get(1).getCodigo());
-        verify(conn).prepareStatement("SELECT " + COLUNAS + " FROM tb_produto");
+        verify(em, never()).merge(any());
     }
 
     @Test
-    void cadastrarDeveFecharConexaoQuandoInsertFalha() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString(), eq(Statement.RETURN_GENERATED_KEYS))).thenReturn(stm);
-        when(stm.executeUpdate()).thenThrow(new SQLException("duplicate key value violates unique constraint"));
+    void buscaProdutoDeveConsultarPeloCodigo() {
+        TypedQuery<Produto> query = query("SELECT p FROM Produto p WHERE p.codigo = :codigo");
+        Produto encontrado = produto(5L);
+        when(query.getResultList()).thenReturn(List.of(encontrado));
 
-        Produto produto = new Produto();
-        produto.setCodigo("PRD-DUPLICADO");
-        produto.setValor(BigDecimal.ONE);
+        assertSame(encontrado, dao.buscaProduto("PRD-001"));
 
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            assertThrows(SQLException.class, () -> dao.cadastrar(produto));
-        }
-
-        verify(stm).close();
-        verify(conn).close();
+        verify(query).setParameter("codigo", "PRD-001");
+        verify(em).close();
+        verifyNoInteractions(tx);
     }
 
     @Test
-    void excluirDeveRemoverPeloIdEDevolverLinhasAfetadas() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeUpdate()).thenReturn(1);
+    void buscaProdutoDeveDevolverNuloQuandoNaoEncontra() {
+        TypedQuery<Produto> query = query("SELECT p FROM Produto p WHERE p.codigo = :codigo");
+        when(query.getResultList()).thenReturn(List.of());
 
-        Produto produto = new Produto();
-        produto.setId(8L);
-
-        Integer linhas;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            linhas = dao.excluir(produto);
-        }
-
-        assertEquals(1, linhas);
-        verify(stm).setLong(1, 8L);
-        verify(stm).close();
-        verify(conn).close();
+        assertNull(dao.buscaProduto("INEXISTENTE"));
     }
 
     @Test
-    void excluirDeveFecharConexaoMesmoQuandoExecuteUpdateFalha() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeUpdate()).thenThrow(new SQLException("violates foreign key constraint"));
+    void buscatodosDeveDevolverTodosOsProdutos() {
+        TypedQuery<Produto> query = query("SELECT e FROM Produto e");
+        List<Produto> produtos = List.of(produto(1L), produto(2L));
+        when(query.getResultList()).thenReturn(produtos);
 
-        Produto produto = new Produto();
-        produto.setId(1L);
+        assertEquals(produtos, dao.buscatodos());
+    }
 
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            assertThrows(SQLException.class, () -> dao.excluir(produto));
-        }
+    @Test
+    void consultarDeveBuscarPeloId() {
+        Produto encontrado = produto(5L);
+        when(em.find(Produto.class, 5L)).thenReturn(encontrado);
 
-        verify(conn).prepareStatement("DELETE FROM tb_produto WHERE id = ?");
-        verify(stm).close();
-        verify(conn).close();
+        assertSame(encontrado, dao.consultar(5L));
+
+        verify(em).close();
+        verifyNoInteractions(tx);
+    }
+
+    @Test
+    void consultarDeveDevolverNuloQuandoNaoExiste() {
+        when(em.find(Produto.class, 5L)).thenReturn(null);
+
+        assertNull(dao.consultar(5L));
+    }
+
+    @Test
+    void excluirDeveRemoverAInstanciaGerenciada() {
+        Produto gerenciado = produto(4L);
+        when(em.find(Produto.class, 4L)).thenReturn(gerenciado);
+
+        assertEquals(1, dao.excluir(produto(4L)));
+
+        verify(em).remove(gerenciado);
+        verify(tx).commit();
+    }
+
+    @Test
+    void excluirDeveDevolverZeroQuandoProdutoNaoExiste() {
+        when(em.find(Produto.class, 4L)).thenReturn(null);
+
+        assertEquals(0, dao.excluir(produto(4L)));
+
+        verify(em, never()).remove(any());
+    }
+
+    @Test
+    void excluirDeveDesfazerTransacaoQuandoProdutoEstaEmVenda() {
+        when(em.find(Produto.class, 4L)).thenReturn(produto(4L));
+        doThrow(new PersistenceException("produto em venda")).when(tx).commit();
+        when(tx.isActive()).thenReturn(true);
+
+        assertThrows(PersistenceException.class, () -> dao.excluir(produto(4L)));
+
+        verify(tx).rollback();
+        verify(em).close();
     }
 }

@@ -89,6 +89,17 @@ class ProdutoDaoImplTest {
     }
 
     @Test
+    void consultarDeveBuscarProdutoPeloId() throws Exception {
+        Produto produto = novoProduto("Monitor", "Monitor 24", new BigDecimal("899.00"));
+
+        Produto encontrado = dao.consultar(produto.getId());
+
+        assertNotNull(encontrado);
+        assertEquals(produto.getCodigo(), encontrado.getCodigo());
+        assertNull(dao.consultar(-1L));
+    }
+
+    @Test
     void buscaProdutoDeveRetornarNuloQuandoCodigoNaoExiste() throws Exception {
         Produto encontrado = dao.buscaProduto("CODIGO-INEXISTENTE-" + UUID.randomUUID());
         assertNull(encontrado);

@@ -1,288 +1,204 @@
 package dao;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.sql.Types;
-import java.time.LocalDate;
 import java.util.List;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
+import org.mockito.InOrder;
 
-import factory.ConnectionFactory;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import jakarta.persistence.EntityTransaction;
+import jakarta.persistence.PersistenceException;
+import jakarta.persistence.TypedQuery;
 import model.Cliente;
 
+/**
+ * Testa o ClienteDaoImpl sem banco: o EntityManagerFactory é um mock passado no construtor.
+ */
 class ClienteDaoImplUnitTest {
 
-    private static final String COLUNAS =
-            "id, nome, cpf, tel, endereco, numero, cidade, estado, email, qtd_compras, data_nascimento";
+    private EntityManager em;
+    private EntityTransaction tx;
+    private ClienteDaoImpl dao;
 
-    private static final LocalDate NASCIMENTO = LocalDate.of(1990, 5, 20);
+    @BeforeEach
+    void criarMocks() {
+        EntityManagerFactory emf = mock(EntityManagerFactory.class);
+        em = mock(EntityManager.class);
+        tx = mock(EntityTransaction.class);
+        when(emf.createEntityManager()).thenReturn(em);
+        when(em.getTransaction()).thenReturn(tx);
+        dao = new ClienteDaoImpl(emf);
+    }
 
-    private final ClienteDaoImpl dao = new ClienteDaoImpl();
-
-    private Cliente clienteCompleto() {
+    private Cliente cliente(Long id) {
         Cliente cliente = new Cliente();
+        cliente.setId(id);
         cliente.setNome("Joao da Silva");
         cliente.setCpf(12345678901L);
-        cliente.setTel(11999998888L);
-        cliente.setEnd("Rua das Flores");
-        cliente.setNumero(100);
-        cliente.setCidade("Sao Paulo");
-        cliente.setEstado("SP");
-        cliente.setEmail("joao@email.com");
-        cliente.setQtdCompras(4);
-        cliente.setDataNascimento(NASCIMENTO);
         return cliente;
     }
 
-    private void verificaParametrosDoCliente(PreparedStatement stm) throws Exception {
-        verify(stm).setString(1, "Joao da Silva");
-        verify(stm).setLong(2, 12345678901L);
-        verify(stm).setObject(3, 11999998888L, Types.BIGINT);
-        verify(stm).setString(4, "Rua das Flores");
-        verify(stm).setObject(5, 100, Types.INTEGER);
-        verify(stm).setString(6, "Sao Paulo");
-        verify(stm).setString(7, "SP");
-        verify(stm).setString(8, "joao@email.com");
-        verify(stm).setInt(9, 4);
-        verify(stm).setObject(10, NASCIMENTO, Types.DATE);
+    @SuppressWarnings("unchecked")
+    private TypedQuery<Cliente> query(String jpql) {
+        TypedQuery<Cliente> query = mock(TypedQuery.class);
+        when(em.createQuery(jpql, Cliente.class)).thenReturn(query);
+        when(query.setParameter(any(String.class), any())).thenReturn(query);
+        return query;
     }
 
     @Test
-    void cadastrarDeveInserirClienteEFecharConexao() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet generatedKeys = mock(ResultSet.class);
+    void cadastrarDevePersistirNaTransacaoEDevolverId() {
+        Cliente cliente = cliente(null);
+        doAnswer(invocacao -> {
+            ((Cliente) invocacao.getArgument(0)).setId(7L);
+            return null;
+        }).when(em).persist(cliente);
 
-        when(conn.prepareStatement(anyString(), eq(Statement.RETURN_GENERATED_KEYS))).thenReturn(stm);
-        when(stm.getGeneratedKeys()).thenReturn(generatedKeys);
-        when(generatedKeys.next()).thenReturn(true);
-        when(generatedKeys.getInt(1)).thenReturn(7);
-
-        Integer id;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            id = dao.cadastrar(clienteCompleto());
-        }
+        Integer id = dao.cadastrar(cliente);
 
         assertEquals(7, id);
-        verify(conn).prepareStatement(
-                "INSERT INTO tb_cliente (nome, cpf, tel, endereco, numero, cidade, estado, email, qtd_compras, "
-                        + "data_nascimento) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                Statement.RETURN_GENERATED_KEYS);
-        verificaParametrosDoCliente(stm);
-        verify(stm).close();
-        verify(conn).close();
+        InOrder ordem = inOrder(tx, em);
+        ordem.verify(tx).begin();
+        ordem.verify(em).persist(cliente);
+        ordem.verify(tx).commit();
+        ordem.verify(em).close();
     }
 
     @Test
-    void cadastrarDeveAceitarTelefoneENumeroNulos() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet generatedKeys = mock(ResultSet.class);
+    void cadastrarDeveDesfazerTransacaoEFecharQuandoFalha() {
+        Cliente cliente = cliente(null);
+        PersistenceException falha = new PersistenceException("cpf duplicado");
+        doThrow(falha).when(em).persist(cliente);
+        when(tx.isActive()).thenReturn(true);
 
-        when(conn.prepareStatement(anyString(), eq(Statement.RETURN_GENERATED_KEYS))).thenReturn(stm);
-        when(stm.getGeneratedKeys()).thenReturn(generatedKeys);
+        PersistenceException erro = assertThrows(PersistenceException.class, () -> dao.cadastrar(cliente));
 
-        Cliente cliente = new Cliente();
-        cliente.setNome("Sem Telefone");
-        cliente.setCpf(1L);
-
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            dao.cadastrar(cliente);
-        }
-
-        verify(stm).setObject(3, null, Types.BIGINT);
-        verify(stm).setObject(5, null, Types.INTEGER);
-        verify(stm).setInt(9, 0);
-        verify(stm).setObject(10, null, Types.DATE);
+        assertSame(falha, erro);
+        verify(tx).rollback();
+        verify(tx, never()).commit();
+        verify(em).close();
     }
 
     @Test
-    void atualizarDeveAtualizarTodosOsCamposPeloId() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeUpdate()).thenReturn(1);
+    void atualizarDeveFazerMergeQuandoClienteExiste() {
+        Cliente cliente = cliente(3L);
+        when(em.find(Cliente.class, 3L)).thenReturn(new Cliente());
 
-        Cliente cliente = clienteCompleto();
-        cliente.setId(3L);
+        assertEquals(1, dao.atualizar(cliente));
 
-        Integer linhas;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            linhas = dao.atualizar(cliente);
-        }
-
-        assertEquals(1, linhas);
-        verify(conn).prepareStatement("UPDATE tb_cliente SET nome = ?, cpf = ?, tel = ?, endereco = ?, numero = ?, "
-                + "cidade = ?, estado = ?, email = ?, qtd_compras = ?, data_nascimento = ? WHERE id = ?");
-        verificaParametrosDoCliente(stm);
-        verify(stm).setLong(11, 3L);
-        verify(stm).close();
-        verify(conn).close();
+        verify(em).merge(cliente);
+        verify(tx).commit();
+        verify(em).close();
     }
 
     @Test
-    void buscaClienteDeveMontarObjetoAPartirDoResultSet() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
+    void atualizarDeveDevolverZeroQuandoClienteNaoExiste() {
+        Cliente cliente = cliente(3L);
+        when(em.find(Cliente.class, 3L)).thenReturn(null);
 
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true);
-        when(rs.getLong("id")).thenReturn(5L);
-        when(rs.getString("nome")).thenReturn("Cliente Cinco");
-        when(rs.getLong("cpf")).thenReturn(55555555555L);
-        when(rs.getObject("tel", Long.class)).thenReturn(1133334444L);
-        when(rs.getString("endereco")).thenReturn("Av. Brasil");
-        when(rs.getObject("numero", Integer.class)).thenReturn(50);
-        when(rs.getString("cidade")).thenReturn("Curitiba");
-        when(rs.getString("estado")).thenReturn("PR");
-        when(rs.getString("email")).thenReturn("cinco@email.com");
-        when(rs.getInt("qtd_compras")).thenReturn(7);
-        when(rs.getObject("data_nascimento", LocalDate.class)).thenReturn(NASCIMENTO);
+        assertEquals(0, dao.atualizar(cliente));
+        assertEquals(0, dao.atualizar(cliente(null)));
 
-        Cliente encontrado;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            encontrado = dao.buscaCliente(55555555555L);
-        }
-
-        assertNotNull(encontrado);
-        assertEquals(5L, encontrado.getId());
-        assertEquals("Cliente Cinco", encontrado.getNome());
-        assertEquals(55555555555L, encontrado.getCpf());
-        assertEquals(1133334444L, encontrado.getTel());
-        assertEquals("Av. Brasil", encontrado.getEnd());
-        assertEquals(50, encontrado.getNumero());
-        assertEquals("Curitiba", encontrado.getCidade());
-        assertEquals("PR", encontrado.getEstado());
-        assertEquals("cinco@email.com", encontrado.getEmail());
-        assertEquals(7, encontrado.getQtdCompras());
-        assertEquals(NASCIMENTO, encontrado.getDataNascimento());
-        verify(conn).prepareStatement("SELECT " + COLUNAS + " FROM tb_cliente WHERE cpf = ?");
-        verify(stm).setLong(1, 55555555555L);
+        verify(em, never()).merge(any());
     }
 
     @Test
-    void buscaClienteDeveRetornarNuloQuandoResultSetVazio() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(false);
+    void buscaClienteDeveConsultarPeloCpf() {
+        TypedQuery<Cliente> query = query("SELECT c FROM Cliente c WHERE c.cpf = :cpf");
+        Cliente encontrado = cliente(5L);
+        when(query.getResultList()).thenReturn(List.of(encontrado));
 
-        Cliente encontrado;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            encontrado = dao.buscaCliente(0L);
-        }
+        assertSame(encontrado, dao.buscaCliente(12345678901L));
 
-        assertNull(encontrado);
+        verify(query).setParameter("cpf", 12345678901L);
+        verify(em).close();
+        verifyNoInteractions(tx);
     }
 
     @Test
-    void buscatodosDeveMapearTodasAsLinhasDoResultSet() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet rs = mock(ResultSet.class);
+    void buscaClienteDeveDevolverNuloQuandoNaoEncontra() {
+        TypedQuery<Cliente> query = query("SELECT c FROM Cliente c WHERE c.cpf = :cpf");
+        when(query.getResultList()).thenReturn(List.of());
 
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeQuery()).thenReturn(rs);
-        when(rs.next()).thenReturn(true, true, false);
-        when(rs.getLong("id")).thenReturn(1L, 2L);
-        when(rs.getLong("cpf")).thenReturn(11111111111L, 22222222222L);
-        when(rs.getString("nome")).thenReturn("Cliente Um", "Cliente Dois");
-
-        List<Cliente> todos;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            todos = dao.buscatodos();
-        }
-
-        assertEquals(2, todos.size());
-        assertEquals(11111111111L, todos.get(0).getCpf());
-        assertEquals(22222222222L, todos.get(1).getCpf());
-        verify(conn).prepareStatement("SELECT " + COLUNAS + " FROM tb_cliente");
+        assertNull(dao.buscaCliente(1L));
     }
 
     @Test
-    void cadastrarDeveRetornarNuloQuandoBancoNaoDevolveId() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        ResultSet generatedKeys = mock(ResultSet.class);
-        when(conn.prepareStatement(anyString(), eq(Statement.RETURN_GENERATED_KEYS))).thenReturn(stm);
-        when(stm.getGeneratedKeys()).thenReturn(generatedKeys);
-        when(generatedKeys.next()).thenReturn(false);
+    void buscatodosDeveDevolverTodosOsClientes() {
+        TypedQuery<Cliente> query = query("SELECT e FROM Cliente e");
+        List<Cliente> clientes = List.of(cliente(1L), cliente(2L));
+        when(query.getResultList()).thenReturn(clientes);
 
-        Integer id;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            id = dao.cadastrar(clienteCompleto());
-        }
-
-        assertNull(id);
-        verify(conn).close();
+        assertEquals(clientes, dao.buscatodos());
+        verify(em).close();
     }
 
     @Test
-    void excluirDeveRemoverPeloIdEDevolverLinhasAfetadas() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeUpdate()).thenReturn(1);
+    void consultarDeveBuscarPeloId() {
+        Cliente encontrado = cliente(5L);
+        when(em.find(Cliente.class, 5L)).thenReturn(encontrado);
 
-        Cliente cliente = new Cliente();
-        cliente.setId(8L);
+        assertSame(encontrado, dao.consultar(5L));
 
-        Integer linhas;
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            linhas = dao.excluir(cliente);
-        }
-
-        assertEquals(1, linhas);
-        verify(stm).setLong(1, 8L);
-        verify(stm).close();
-        verify(conn).close();
+        verify(em).close();
+        verifyNoInteractions(tx);
     }
 
     @Test
-    void excluirDeveFecharConexaoMesmoQuandoExecuteUpdateFalha() throws Exception {
-        Connection conn = mock(Connection.class);
-        PreparedStatement stm = mock(PreparedStatement.class);
-        when(conn.prepareStatement(anyString())).thenReturn(stm);
-        when(stm.executeUpdate()).thenThrow(new SQLException("falha simulada"));
+    void consultarDeveDevolverNuloQuandoIdENuloOuNaoExiste() {
+        when(em.find(Cliente.class, 5L)).thenReturn(null);
 
-        Cliente cliente = new Cliente();
-        cliente.setId(1L);
+        assertNull(dao.consultar(5L));
+        assertNull(dao.consultar(null));
+    }
 
-        try (MockedStatic<ConnectionFactory> factory = mockStatic(ConnectionFactory.class)) {
-            factory.when(ConnectionFactory::getConnection).thenReturn(conn);
-            assertThrows(SQLException.class, () -> dao.excluir(cliente));
-        }
+    @Test
+    void excluirDeveRemoverAInstanciaGerenciada() {
+        Cliente gerenciado = cliente(4L);
+        when(em.find(Cliente.class, 4L)).thenReturn(gerenciado);
 
-        verify(conn).prepareStatement("DELETE FROM tb_cliente WHERE id = ?");
-        verify(stm).close();
-        verify(conn).close();
+        assertEquals(1, dao.excluir(cliente(4L)));
+
+        verify(em).remove(gerenciado);
+        verify(tx).commit();
+        verify(em).close();
+    }
+
+    @Test
+    void excluirDeveDevolverZeroQuandoClienteNaoExiste() {
+        when(em.find(Cliente.class, 4L)).thenReturn(null);
+
+        assertEquals(0, dao.excluir(cliente(4L)));
+
+        verify(em, never()).remove(any());
+    }
+
+    @Test
+    void excluirDeveDesfazerTransacaoQuandoOBancoRecusa() {
+        Cliente gerenciado = cliente(4L);
+        when(em.find(Cliente.class, 4L)).thenReturn(gerenciado);
+        doThrow(new PersistenceException("cliente tem venda")).when(tx).commit();
+        when(tx.isActive()).thenReturn(true);
+
+        assertThrows(PersistenceException.class, () -> dao.excluir(cliente(4L)));
+
+        verify(tx).rollback();
+        verify(em).close();
     }
 }

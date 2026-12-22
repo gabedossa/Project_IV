@@ -126,6 +126,20 @@ class VendaDaoImplTest {
     }
 
     @Test
+    void consultarDeveTrazerVendaPeloIdComOsItens() throws Exception {
+        Venda venda = novaVenda();
+        venda.adicionarProduto(novoProduto("2.00"), 3);
+        vendaDao.cadastrar(venda);
+
+        Venda encontrada = vendaDao.consultar(venda.getId());
+
+        assertNotNull(encontrada);
+        assertEquals(venda.getCodigo(), encontrada.getCodigo());
+        assertEquals(cliente.getCpf(), encontrada.getCliente().getCpf());
+        assertEquals(3, encontrada.getQuantidadeTotalProdutos());
+    }
+
+    @Test
     void buscaVendaDeveRetornarNuloQuandoCodigoNaoExiste() throws Exception {
         assertNull(vendaDao.buscaVenda("INEXISTENTE-" + UUID.randomUUID()));
     }

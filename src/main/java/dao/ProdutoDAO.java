@@ -1,13 +1,9 @@
 package dao;
 
-import java.util.List;
-
 import model.Produto;
 
-public interface ProdutoDAO {
-    Integer cadastrar(Produto produto) throws Exception;
-    Integer atualizar(Produto produto) throws Exception;
-    Produto buscaProduto(String codigo) throws Exception;
-    List<Produto> buscatodos() throws Exception;
-    Integer excluir(Produto produto) throws Exception;
+public interface ProdutoDAO extends GenericDAO<Produto, Long> {
+
+    /** Busca pela chave de negócio (código); devolve null se não encontrar. */
+    Produto buscaProduto(String codigo);
 }

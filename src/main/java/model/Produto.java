@@ -2,36 +2,42 @@ package model;
 
 import java.math.BigDecimal;
 
-import anotacao.ColunaTabela;
-import anotacao.Tabela;
-import anotacao.TipoChave;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 
-@Tabela("TB_PRODUTO")
+@Entity
+@Table(name = "tb_produto")
 public class Produto implements Persistente {
 
-    @ColunaTabela(dbName = "id", setJavaName = "setId")
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
     private Long id;
 
-    @TipoChave("getCodigo")
-    @ColunaTabela(dbName = "codigo", setJavaName = "setCodigo")
+    /** Chave de negócio do produto, usada na busca. */
+    @Column(name = "codigo", nullable = false, unique = true, length = 50)
     private String codigo;
 
-    @ColunaTabela(dbName = "nome", setJavaName = "setNome")
+    @Column(name = "nome", nullable = false, length = 100)
     private String nome;
 
-    @ColunaTabela(dbName = "descricao", setJavaName = "setDescricao")
+    @Column(name = "descricao", length = 255)
     private String descricao;
 
-    @ColunaTabela(dbName = "valor", setJavaName = "setValor")
+    @Column(name = "valor", nullable = false, precision = 10, scale = 2)
     private BigDecimal valor;
 
-    @ColunaTabela(dbName = "valor_compra", setJavaName = "setValorCompra")
+    @Column(name = "valor_compra", precision = 10, scale = 2)
     private BigDecimal valorCompra;
 
-    @ColunaTabela(dbName = "disponivel", setJavaName = "setDisponivel")
+    @Column(name = "disponivel", nullable = false)
     private Boolean disponivel = Boolean.TRUE;
 
-    @ColunaTabela(dbName = "marca", setJavaName = "setMarca")
+    @Column(name = "marca", length = 50)
     private String marca;
 
     public String getCodigo() {

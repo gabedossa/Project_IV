@@ -6,11 +6,21 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
-import anotacao.ColunaTabela;
-import anotacao.Tabela;
-import anotacao.TipoChave;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
 
-@Tabela("TB_VENDA")
+@Entity
+@Table(name = "tb_venda")
 public class Venda implements Persistente {
 
     public enum Status {
@@ -26,25 +36,34 @@ public class Venda implements Persistente {
         }
     }
 
-    @ColunaTabela(dbName = "id", setJavaName = "setId")
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
     private Long id;
 
-    @TipoChave("getCodigo")
-    @ColunaTabela(dbName = "codigo", setJavaName = "setCodigo")
+    /** Chave de negócio da venda, usada na busca. */
+    @Column(name = "codigo", nullable = false, unique = true, length = 50)
     private String codigo;
 
-    @ColunaTabela(dbName = "id_cliente_fk", setJavaName = "setIdClienteFk")
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "id_cliente_fk", nullable = false)
     private Cliente cliente;
 
+    /**
+     * Itens da venda. Gravar, atualizar ou excluir a venda faz o mesmo com os itens (cascade),
+     * e um item tirado do conjunto é apagado do banco (orphanRemoval).
+     */
+    @OneToMany(mappedBy = "venda", cascade = CascadeType.ALL, orphanRemoval = true)
     private Set<ProdutoQuantidade> produtos;
 
-    @ColunaTabela(dbName = "valor_total", setJavaName = "setValorTotal")
+    @Column(name = "valor_total", nullable = false, precision = 10, scale = 2)
     private BigDecimal valorTotal;
 
-    @ColunaTabela(dbName = "data_venda", setJavaName = "setDataVenda")
+    @Column(name = "data_venda", nullable = false)
     private Instant dataVenda;
 
-    @ColunaTabela(dbName = "status_venda", setJavaName = "setStatus")
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_venda", nullable = false, length = 20)
     private Status status;
 
     public Venda() {
@@ -80,6 +99,7 @@ public class Venda implements Persistente {
             produtpQtd.adicionar(quantidade);
         } else {
             ProdutoQuantidade prod = new ProdutoQuantidade();
+            prod.setVenda(this);
             prod.setProduto(produto);
             prod.adicionar(quantidade);
             produtos.add(prod);
@@ -165,7 +185,11 @@ public class Venda implements Persistente {
         this.valorTotal = valorTotal;
     }
 
+    /** Troca os itens da venda e liga cada item a esta venda. */
     public void setProdutos(Set<ProdutoQuantidade> produtos) {
         this.produtos = produtos;
+        for (ProdutoQuantidade item : produtos) {
+            item.setVenda(this);
+        }
     }
 }

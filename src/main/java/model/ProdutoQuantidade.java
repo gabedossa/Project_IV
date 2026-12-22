@@ -2,26 +2,53 @@ package model;
 
 import java.math.BigDecimal;
 
-import anotacao.ColunaTabela;
-import anotacao.Tabela;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
 
-@Tabela("TB_PRODUTO_QUANTIDADE")
+/**
+ * Item da venda: resolve o N:N entre Venda e Produto.
+ */
+@Entity
+@Table(name = "tb_produto_quantidade")
 public class ProdutoQuantidade {
 
-    @ColunaTabela(dbName = "id", setJavaName = "setId")
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id")
     private Long id;
 
+    /** Lado dono da relação com a venda: grava a coluna id_venda_fk. */
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "id_venda_fk", nullable = false)
+    private Venda venda;
+
+    @ManyToOne(optional = false)
+    @JoinColumn(name = "id_produto_fk", nullable = false)
     private Produto produto;
 
-    @ColunaTabela(dbName = "quantidade", setJavaName = "setQuantidade")
+    @Column(name = "quantidade", nullable = false)
     private Integer quantidade;
 
-    @ColunaTabela(dbName = "valor_total", setJavaName = "setValorTotal")
+    @Column(name = "valor_total", nullable = false, precision = 10, scale = 2)
     private BigDecimal valorTotal;
 
     public ProdutoQuantidade() {
         this.quantidade = 0;
         this.valorTotal = BigDecimal.ZERO;
+    }
+
+    public Venda getVenda() {
+        return venda;
+    }
+
+    public void setVenda(Venda venda) {
+        this.venda = venda;
     }
 
     public Produto getProduto() {
