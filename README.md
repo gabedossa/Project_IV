@@ -205,7 +205,7 @@ A unidade de persistência `cadastroPU` fica em [`persistence.xml`](src/main/res
 | --- | --- | --- |
 | `DB_URL` | `jdbc:postgresql://localhost:15432/postgres` | `jakarta.persistence.jdbc.url` |
 | `DB_USER` | `postgres` | `jakarta.persistence.jdbc.user` |
-| `DB_PASSWORD` | `Adm1234` | `jakarta.persistence.jdbc.password` |
+| `DB_PASSWORD` | `<defina-via-variavel-de-ambiente>` | `jakarta.persistence.jdbc.password` |
 | `DB_DDL` | *(vazio = `none`)* | `hibernate.hbm2ddl.auto` |
 
 Por padrão o Hibernate **não mexe no schema** (`hbm2ddl.auto = none`): as tabelas vêm do script SQL acima. Para o Hibernate conferir o schema na inicialização use `DB_DDL=validate`; para ele criar/alterar as tabelas sozinho use `DB_DDL=update` (nesse caso as regras `ON DELETE CASCADE`/`RESTRICT` e o `CHECK` da quantidade não são criadas — prefira o script). Para ver o SQL gerado, mude `hibernate.show_sql` para `true` no `persistence.xml`.
@@ -264,4 +264,4 @@ Rode pelos utilitários de teste do Eclipse (clique direito na classe/pacote →
 - O Hibernate usa o pool de conexões embutido dele, que avisa no log que não é para produção (`HHH10001002`). Para fins didáticos é suficiente; em produção use um pool de verdade (por exemplo HikariCP, com `hibernate-hikaricp`).
 - Cada operação de DAO abre e fecha seu próprio `EntityManager`, então os objetos devolvidos pelos DAOs ficam *detached*. Por isso as buscas de venda usam `JOIN FETCH`: sem ele, acessar `venda.getProdutos()` depois da busca daria `LazyInitializationException`.
 - As interfaces DAO mantiveram a assinatura da versão JDBC (`Integer` em `cadastrar`/`atualizar`/`excluir`). Os erros do banco agora chegam como exceções não checadas do JPA (`PersistenceException` e subclasses), por isso os métodos não declaram mais `throws Exception`.
-- As credenciais padrão (`postgres` / `Adm1234`) servem apenas para desenvolvimento local; sempre sobrescreva via variáveis de ambiente em qualquer outro ambiente.
+- As credenciais padrão (`postgres` / `<defina-via-variavel-de-ambiente>`) servem apenas para desenvolvimento local; sempre sobrescreva via variáveis de ambiente em qualquer outro ambiente.
